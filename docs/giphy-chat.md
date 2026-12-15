@@ -1,11 +1,12 @@
 # GIPHY chat rendering
 
-GIFs with media metadata can be rendered in standalone chat video and in both
-combined video/chat paths. Ordinary VOD downloads cannot yet be relied on to
-provide that metadata. This is partial support, not a claim that downloading a
-VOD recovers its native GIF messages.
+Native Twitch GIPHY messages are downloaded and animated in standalone chat
+renders and both combined video/chat paths. No extra render setting or GIPHY API
+key is required. Enable image embedding when saving chat JSON for offline use.
+For an older JSON download, Chat Update's **Embed missing** action also retrieves
+GIF metadata for messages that still exist on Twitch.
 
-## Twitch API limitation (checked September 25, 2026)
+## Acquiring native GIF messages
 
 Twitch's public web client carries live GIF fragments as `gif: { id, url }` and
 normalizes them to `content: { __typename: "GifContent", gifID, url }`, retaining
@@ -17,16 +18,44 @@ The client's `VideoCommentsByOffsetOrCursor` query still selects only `text` and
 [VOD chat query bundle](https://assets.twitch.tv/assets/90643-828ab328a0fd1acf9296.js).
 Read-only requests against `https://gql.twitch.tv/gql` rejected `content`, `gif`
 and `gifContent` on `VideoCommentMessageFragment`; `gif` was also rejected on
-`VideoCommentMessage`. These are schema validation results, not a captured VOD
-containing a GIF. No such sample was available during implementation.
+`VideoCommentMessage`.
 
-The downloader's persisted query is intentionally unchanged: adding rejected
-fields would break all chat downloads. Its conversion code preserves optional
-`gif` metadata if a source supplies it, including fragments without text. The
-current persisted query does not supply that field. A GIF label alone is
-insufficient to identify the original image; this implementation does not guess
-an image from that label. End-to-end VOD acquisition needs a replay source that
-returns GIF IDs/URLs, or a separate recording of the live chat metadata.
+The separate `message(id: ...)` query retains `GifContent` for archived chat IDs.
+After downloading replay comments, `TwitchGifMetadata` enriches them through
+this query, using batches of 50 aliases with at most two requests in flight.
+GIF and emote IDs use distinct aliases because their GraphQL types differ:
+
+```graphql
+query ChatGifMetadata {
+  m0: message(id: "2df06102-5b90-43ae-8934-8de31d3386ae") {
+    id
+    content {
+      fragments {
+        text
+        content {
+          __typename
+          ... on GifContent { gifID: id url }
+          ... on Emote { emoteID: id }
+        }
+      }
+    }
+  }
+}
+```
+
+This was verified with a real GIF in
+[VOD 2882809082 at 6:00:02](https://www.twitch.tv/videos/2882809082?t=6h0m2s):
+`[marching band happy dance GIF by UCF Marching Knights]`, GIPHY ID
+`ef4syBUGUtRUzzOTtk`. The normal combined renderer downloaded and rendered the
+message successfully on October 9, 2026.
+
+All unique replay message IDs are checked, without guessing from labels or
+subscriber badges. Existing GIF metadata is reused, and messages without GIFs
+are left unchanged. Plain text downloads keep their labels without these extra
+requests. Metadata lookups add network work to JSON/HTML downloads; transient
+rate limits and server errors have bounded retries. Missing messages, unavailable
+metadata, or removed images retain their text labels. Native chat acquisition
+still depends on Twitch's unofficial GraphQL API and its message retention.
 
 ## Archive format
 
@@ -42,9 +71,9 @@ Chat JSON version 1.5.0 adds optional `gif` metadata to a message fragment:
 }
 ```
 
-Existing fragments and older chat files remain supported. A source/importer
-with the native live payload can preserve its `gif` object in this shape.
-This change does not add a live chat recorder or a separate import UI.
+Existing fragments and older chat files remain supported. Downloads and chat
+updates write native GIF metadata in this shape. A source/importer with a live
+payload can also preserve its `gif` object here.
 
 `embeddedData.gifs` holds original GIF/WebP bytes using the existing
 `EmbedEmoteData` structure. Its `id` is the uppercase SHA-256 hex digest of the
@@ -65,11 +94,14 @@ HTML export supports embedded GIFs and remote image URLs as well.
 
 ## Validation
 
-Tests use an authored two-frame GIF, with unequal 200 ms and 400 ms frame
-durations. The source-payload fixture is synthetic, not a Twitch VOD capture.
+Rendering tests use an authored two-frame GIF, with unequal 200 ms and 400 ms
+frame durations. Metadata tests reproduce the real replay label and lookup
+payload above, with tracking parameters removed from the GIPHY URL.
 Coverage includes archive round-trip/cloning, optional metadata conversion,
 offline cache and corrupt-embed fallback, cancellation, deduplication, narrow
-layouts, extreme aspect ratios, following text, and HTML export.
+layouts, extreme aspect ratios, following text, and HTML export. Lookup tests
+also verify batching, duplicate IDs, ordinary messages, mismatched IDs, partial
+GraphQL responses, rate limiting, failure fallback, and cancellation.
 
 The FFmpeg integration tests render and encode both combined paths, then decode
 pixels from the resulting MP4s to verify GIF animation after a fractional chat
@@ -78,9 +110,11 @@ video pane. FFmpeg/ffprobe must be on PATH (or set `FFMPEG_PATH`); the existing
 integration harness returns early when these tools are unavailable.
 
 ```powershell
-dotnet test TwitchDownloaderCore.Tests/TwitchDownloaderCore.Tests.csproj --filter "FullyQualifiedName~GifMessageTests|FullyQualifiedName~GifAnimationSurvivesBothCombinedEncodingPaths"
+dotnet test TwitchDownloaderCore.Tests/TwitchDownloaderCore.Tests.csproj --filter "FullyQualifiedName~GifMessageTests|FullyQualifiedName~TwitchGifMetadataTests|FullyQualifiedName~GifAnimationSurvivesBothCombinedEncodingPaths"
 ```
 
-To finish native VOD support, capture a real replay response containing a GIF,
-verify how its ID/URL is exposed, then update the query and conversion fixture
-together. Rendering and combined encoding are already covered independently.
+The real four-second combined sample was also inspected after encoding: it
+contains the animated native GIF, the downloaded VOD, and audio, at 640x360 and
+30 fps. Local validation artifacts are under `artifacts/giphy-validation/`
+(ignored by Git). The source VOD and message may eventually expire; routine
+regression tests use local fixtures and do not require Twitch access.

@@ -208,7 +208,7 @@ namespace TwitchDownloaderCore
         private async Task<GqlVideoResponse> FetchVodInfo(CancellationToken cancellationToken)
         {
             _progress.LogInfo($"Fetching VOD info for ID: {_renderOptions.Id}");
-            var vodInfo = await TwitchHelper.GetVideoInfo(_renderOptions.Id);
+            var vodInfo = await TwitchHelper.GetVideoInfo(_renderOptions.Id, cancellationToken);
             
             if (vodInfo?.data?.video == null)
             {
@@ -220,7 +220,7 @@ namespace TwitchDownloaderCore
             
             // Fetch playlist to get frame rate information
             _progress.LogInfo("Fetching video playlist to determine frame rate");
-            var accessToken = await TwitchHelper.GetVideoToken(_renderOptions.Id, _renderOptions.Oauth);
+            var accessToken = await TwitchHelper.GetVideoToken(_renderOptions.Id, _renderOptions.Oauth, cancellationToken);
             
             if (accessToken.data.videoPlaybackAccessToken is null)
             {

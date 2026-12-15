@@ -60,5 +60,35 @@ namespace TwitchDownloaderCore.Tests.CombinedRenderTests
             Assert.Equal("fixture failure", exception.Message);
             Assert.True(siblingStopped.Task.IsCompletedSuccessfully);
         }
+
+        [Fact]
+        public async Task ChatFailureIsPreservedWhenVodBranchIsCancelled()
+        {
+            var vodStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            bool vodStopped = false;
+            async Task DownloadVod(CancellationToken token)
+            {
+                vodStarted.SetResult(true);
+                try
+                {
+                    await Task.Delay(Timeout.Infinite, token);
+                }
+                finally
+                {
+                    vodStopped = true;
+                }
+            }
+
+            async Task DownloadChat(CancellationToken token)
+            {
+                await vodStarted.Task.WaitAsync(token);
+                throw new InvalidOperationException("Twitch chat replay failed");
+            }
+
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                CombinedRenderAcquisitionCoordinator.RunAsync(DownloadVod, DownloadChat, CancellationToken.None));
+            Assert.Equal("Twitch chat replay failed", error.Message);
+            Assert.True(vodStopped);
+        }
     }
 }

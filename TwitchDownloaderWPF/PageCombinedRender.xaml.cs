@@ -136,12 +136,12 @@ namespace TwitchDownloaderWPF
                 Task<GqlVideoTokenResponse> taskAccessToken = TwitchHelper.GetVideoToken(videoId, TextOauth.Text);
                 await Task.WhenAll(taskVideoInfo, taskAccessToken);
 
-                if (taskAccessToken.Result.data.videoPlaybackAccessToken is null)
+                if (taskVideoInfo.Result?.data?.video is null)
                 {
-                    throw new NullReferenceException("Invalid VOD, deleted/expired VOD possibly?");
+                    throw new InvalidOperationException("Twitch could not find this VOD. It may have been deleted or expired.");
                 }
 
-                var thumbUrl = taskVideoInfo.Result.data.video.thumbnailURLs.FirstOrDefault();
+                var thumbUrl = taskVideoInfo.Result.data.video.thumbnailURLs?.FirstOrDefault();
                 if (!ThumbnailService.TryGetThumb(thumbUrl, out var image))
                 {
                     AppendLog("Error: Unable to find thumbnail");
@@ -487,7 +487,7 @@ namespace TwitchDownloaderWPF
                 renderProgress.SetStatus("Complete");
                 SetImage("Images/ppHop.gif", true);
             }
-            catch (Exception ex) when (ex is OperationCanceledException or TaskCanceledException && _cancellationTokenSource.IsCancellationRequested)
+            catch (OperationCanceledException) when (_cancellationTokenSource.IsCancellationRequested)
             {
                 renderProgress.SetStatus("Canceled");
                 SetImage("Images/ppHop.gif", true);

@@ -22,7 +22,7 @@ namespace TwitchDownloaderCLI.Modes.Arguments
         [Option('e', "ending", HelpText = "Time to trim ending. Can be milliseconds (#ms), seconds (#s), minutes (#m), hours (#h), or time (##:##:##).")]
         public TimeDuration TrimEndingTime { get; set; }
 
-        [Option('E', "embed-images", Default = false, HelpText = "Embed first party emotes, badges, and cheermotes into the chat download for offline rendering.")]
+        [Option('E', "embed-images", Default = false, HelpText = "Embed first party emotes, GIFs, badges, and cheermotes into the chat download for offline rendering.")]
         public bool EmbedData { get; set; }
 
         [Option("bttv", Default = true, HelpText = "Enable BTTV embedding in chat download. Requires -E / --embed-images!")]

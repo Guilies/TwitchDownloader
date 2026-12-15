@@ -99,7 +99,7 @@ namespace TwitchDownloaderCLI.Modes.Arguments
         [Option("stv", Default = true, HelpText = "Enable 7TV emotes.")]
         public bool StvEmotes { get; set; }
 
-        [Option("embed-images", Default = true, HelpText = "Embed emotes, badges, and cheermotes into the chat download.")]
+        [Option("embed-images", Default = true, HelpText = "Embed emotes, GIFs, badges, and cheermotes into the chat download.")]
         public bool EmbedChatData { get; set; }
 
         [Option("chat-threads", Default = 4, HelpText = "Number of parallel chat download requests (1-10).")]

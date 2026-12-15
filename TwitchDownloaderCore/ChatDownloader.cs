@@ -4,7 +4,6 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Net.Http;
-using System.Net.Http.Json;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -26,6 +25,7 @@ namespace TwitchDownloaderCore
         private readonly ITaskProgress _progress;
         private readonly string _cacheDir;
         private readonly ResolvedVideoDownloadPlan _resolvedPlan;
+        private readonly HttpClient _httpClient;
 
         private static readonly HttpClient HttpClient = new()
         {
@@ -47,15 +47,17 @@ namespace TwitchDownloaderCore
         internal ChatDownloader(
             ChatDownloadOptions chatDownloadOptions,
             ITaskProgress progress,
-            ResolvedVideoDownloadPlan resolvedPlan)
+            ResolvedVideoDownloadPlan resolvedPlan,
+            HttpClient httpClient = null)
         {
             downloadOptions = chatDownloadOptions;
             _progress = progress;
             _cacheDir = CacheDirectoryService.GetCacheDirectory(downloadOptions.TempFolder);
             _resolvedPlan = resolvedPlan;
+            _httpClient = httpClient ?? HttpClient;
         }
 
-        private async Task<List<Comment>> DownloadSection(Range downloadRange, string videoId, DateTime videoCreatedAt, bool runToEnd, IProgress<int> downloadProgress, CancellationToken cancellationToken)
+        internal async Task<List<Comment>> DownloadSection(Range downloadRange, string videoId, DateTime videoCreatedAt, bool runToEnd, IProgress<int> downloadProgress, CancellationToken cancellationToken)
         {
             var comments = new List<Comment>();
             int videoStart = downloadRange.Start.Value;
@@ -64,15 +66,12 @@ namespace TwitchDownloaderCore
             double latestMessage = videoStart - 1;
             bool isFirst = true;
             string cursor = "";
-            double errorCount = 0;
-            double nullCount = 0;
 
             while (runToEnd || latestMessage < videoEnd)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                GqlCommentResponse commentResponse;
-                try
+                var commentResponse = await TwitchGqlClient.SendAsync<GqlCommentResponse>(_httpClient, () =>
                 {
                     var request = new HttpRequestMessage()
                     {
@@ -92,40 +91,10 @@ namespace TwitchDownloaderCore
                             Encoding.UTF8, "application/json");
                     }
 
-                    using (var httpResponse = await HttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
-                    {
-                        httpResponse.EnsureSuccessStatusCode();
-                        commentResponse = await httpResponse.Content.ReadFromJsonAsync<GqlCommentResponse>(options: null, cancellationToken);
-                    }
-                }
-                catch (HttpRequestException ex)
-                {
-                    if (++errorCount > 10)
-                    {
-                        throw;
-                    }
-
-                    _progress.LogVerbose($"Exception '{ex.Message}' thrown at {latestMessage}s ({cursor}) in range {downloadRange}. Current error factor: {errorCount}.");
-                    await Task.Delay((int)(1_000 * errorCount), cancellationToken);
-                    continue;
-                }
-
-                // video.comments can be null for some dumb reason
-                if (commentResponse.data.video.comments?.edges is null)
-                {
-                    if (++nullCount > 10)
-                    {
-                        throw new Exception("Received too many null comment lists. Try reducing your download threads.");
-                    }
-
-                    _progress.LogVerbose($"Received null comment list at {latestMessage}s ({cursor}) in range {downloadRange}. Current null factor: {nullCount}.");
-                    await Task.Delay((int)(100 * nullCount), cancellationToken);
-                    continue;
-                }
-
-                const double BACK_OFF_FACTOR = 0.1;
-                nullCount = Math.Max(0, nullCount - BACK_OFF_FACTOR);
-                errorCount = Math.Max(0, errorCount - BACK_OFF_FACTOR);
+                    return request;
+                }, $"chat replay for VOD {videoId}",
+                    result => result?.data?.video?.comments?.edges != null
+                        && result.data.video.comments.pageInfo != null, cancellationToken);
 
                 var convertedComments = ConvertComments(commentResponse.data.video, videoCreatedAt);
                 foreach (var comment in convertedComments)
@@ -144,7 +113,10 @@ namespace TwitchDownloaderCore
                 if (!commentResponse.data.video.comments.pageInfo.hasNextPage)
                     break;
 
-                cursor = commentResponse.data.video.comments.edges.Last().cursor;
+                var nextCursor = commentResponse.data.video.comments.edges.LastOrDefault()?.cursor;
+                if (string.IsNullOrEmpty(nextCursor) || nextCursor == cursor)
+                    throw new InvalidOperationException($"Twitch chat replay for VOD {videoId} returned a non-advancing cursor.");
+                cursor = nextCursor;
 
                 var percent = (int)Math.Floor((latestMessage - videoStart) / videoDuration * 100);
                 if (runToEnd)
@@ -352,7 +324,7 @@ namespace TwitchDownloaderCore
             ValidateId();
             DownloadType downloadType = downloadOptions.Id.All(char.IsDigit) ? DownloadType.Video : DownloadType.Clip;
 
-            var (chatRoot, connectionCount) = await InitChatRoot(downloadType);
+            var (chatRoot, connectionCount) = await InitChatRoot(downloadType, cancellationToken);
             chatRoot.comments = await DownloadComments(
                 downloadType,
                 chatRoot.video,
@@ -390,7 +362,7 @@ namespace TwitchDownloaderCore
                 throw new NullReferenceException("Null or empty video/clip ID");
         }
 
-        private async Task<(ChatRoot chatRoot, int connectionCount)> InitChatRoot(DownloadType downloadType)
+        private async Task<(ChatRoot chatRoot, int connectionCount)> InitChatRoot(DownloadType downloadType, CancellationToken cancellationToken)
         {
             var chatRoot = new ChatRoot
             {
@@ -406,7 +378,7 @@ namespace TwitchDownloaderCore
             if (downloadType == DownloadType.Video)
             {
                 GqlVideoResponse videoInfoResponse = _resolvedPlan?.VideoInfoResponse
-                    ?? await TwitchHelper.GetVideoInfo(long.Parse(videoId));
+                    ?? await TwitchHelper.GetVideoInfo(long.Parse(videoId), cancellationToken);
                 if (videoInfoResponse.data.video == null)
                 {
                     throw new NullReferenceException("Invalid VOD, deleted/expired VOD possibly?");
@@ -504,7 +476,22 @@ namespace TwitchDownloaderCore
             var videoEnd = (int)Math.Ceiling(video.end) + 1; // Exclusive end
             var videoDuration = videoEnd - videoStart;
 
+            using var sectionCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             var downloadTasks = new List<Task<List<Comment>>>(connectionCount);
+
+            async Task<List<Comment>> DownloadRangeAsync(Range range, bool runToEnd, IProgress<int> progress)
+            {
+                try
+                {
+                    return await DownloadSection(range, video.id, video.created_at, runToEnd, progress, sectionCancellation.Token);
+                }
+                catch
+                {
+                    // Stop the remaining ranges before WhenAll observes the failure.
+                    sectionCancellation.Cancel();
+                    throw;
+                }
+            }
             var percentages = new int[connectionCount];
 
             var chunkSize = (int)Math.Ceiling(videoDuration / (double)connectionCount);
@@ -526,7 +513,7 @@ namespace TwitchDownloaderCore
 
                 var runToEnd = downloadType is DownloadType.Video && !downloadOptions.TrimEnding && i == connectionCount - 1;
 
-                downloadTasks.Add(DownloadSection(downloadRange, video.id, video.created_at, runToEnd, taskProgress, cancellationToken));
+                downloadTasks.Add(DownloadRangeAsync(downloadRange, runToEnd, taskProgress));
             }
 
             await Task.WhenAll(downloadTasks);
