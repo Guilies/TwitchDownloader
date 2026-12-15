@@ -42,6 +42,8 @@ namespace TwitchDownloaderCore.Options
     {
         // VOD Download Options
         public long Id { get; set; }
+        // Trims and optional ChatOutputFile apply to Id. Each sister's chat is rendered locally.
+        public SisterVod[] SisterVods { get; set; } = Array.Empty<SisterVod>();
         public string Quality { get; set; }
         public string Oauth { get; set; }
         public int DownloadThreads { get; set; } = 4;
@@ -115,6 +117,20 @@ namespace TwitchDownloaderCore.Options
         public int FfmpegThreads { get; set; } = 0; // 0 means use all available cores
         public CombinedRenderSpeedProfile RenderProfile { get; set; } = CombinedRenderSpeedProfile.Balanced;
         public CombinedRenderEncoder Encoder { get; set; } = CombinedRenderEncoder.Software;
+
+        internal CombinedRenderOptions ForSegment(long id, string filename)
+        {
+            var copy = (CombinedRenderOptions)MemberwiseClone();
+            copy.Id = id;
+            copy.OutputFile = filename;
+            copy.SisterVods = Array.Empty<SisterVod>();
+            copy.TrimBeginning = id == Id && TrimBeginning;
+            copy.TrimEnding = id == Id && TrimEnding;
+            copy.ChatOutputFile = id == Id ? ChatOutputFile : null;
+            copy.FileCollisionCallback = info => info;
+            copy.CacheCleanerCallback = _ => Array.Empty<DirectoryInfo>();
+            return copy;
+        }
 
         // Helper Methods
         private int GetOutputWidth()

@@ -67,7 +67,20 @@ namespace TwitchDownloaderCore
 
             try
             {
-                await RenderAsyncImpl(outputFileInfo, outputFs, cancellationToken);
+                if (_renderOptions.SisterVods?.Length > 0)
+                {
+                    var metadata = await TwitchHelper.GetVideoInfo(_renderOptions.Id, cancellationToken);
+                    var primary = SisterVodDetector.FromVideoInfo(_renderOptions.Id, metadata.data.video);
+                    outputFs.Close();
+                    await SisterVodMerger.RunAsync(primary, _renderOptions.SisterVods, outputFileInfo.FullName,
+                        _cacheDir, _renderOptions.FfmpegPath, _progress, async (vod, path, progress, token) =>
+                        {
+                            using var renderer = new CombinedRenderer(_renderOptions.ForSegment(vod.Id, path), progress);
+                            await renderer.RenderAsync(token);
+                        }, cancellationToken);
+                }
+                else
+                    await RenderAsyncImpl(outputFileInfo, outputFs, cancellationToken);
             }
             catch
             {

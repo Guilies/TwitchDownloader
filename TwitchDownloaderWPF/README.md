@@ -62,6 +62,8 @@ To get started, input a valid link or ID to a VOD or highlight. If the VOD or hi
 
 **Download**: Starts the download job. If instead you open the dropdown, you can send it to the [Task Queue](#task-queue) with the *Enqueue* option. The current download settings will be used in both scenarios.
 
+**Check for sister VODs** (also available in Combined Renderer): After getting VOD info, enable this checkbox to search the streamer's available archives for identically titled VODs that restart within one hour after a preceding VOD ends. Detection follows reconnect chains both before and after the entered VOD. The Sister VODs pane shows each match's title, thumbnail, stream date, and duration. Matches are selected initially; uncheck any you want to leave out. Selected VODs and the entered VOD are downloaded or rendered in chronological order and joined into one output without the offline gaps. Trim settings apply only to the entered VOD; sister VODs are included in full. Each combined-render segment uses its own chat timeline. Queued VOD downloads retain the selection made when queued. Differing media formats are converted before merging, which can add encoding time and temporary disk usage. If detection fails, check again or turn off the checkbox to download only the entered VOD.
+
 ### Clip Download
 
 Downloads a clip from Twitch.

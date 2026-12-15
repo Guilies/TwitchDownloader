@@ -44,7 +44,7 @@ namespace TwitchDownloaderCore
             _vodCacheDir = Path.Combine(_cacheDir, $"{downloadOptions.Id}_{DateTimeOffset.UtcNow.Ticks}");
             downloadOptions.TrimBeginningTime = downloadOptions.TrimBeginningTime >= TimeSpan.Zero ? downloadOptions.TrimBeginningTime : TimeSpan.Zero;
             downloadOptions.TrimEndingTime = downloadOptions.TrimEndingTime >= TimeSpan.Zero ? downloadOptions.TrimEndingTime : TimeSpan.Zero;
-            _progress = progress;
+            _progress = progress ?? StubTaskProgress.Instance;
             _resolvedPlan = resolvedPlan;
         }
 
@@ -58,7 +58,20 @@ namespace TwitchDownloaderCore
 
             try
             {
-                await DownloadAsyncImpl(outputFileInfo, outputFs, cancellationToken);
+                if (downloadOptions.SisterVods?.Length > 0)
+                {
+                    var metadata = await TwitchHelper.GetVideoInfo(downloadOptions.Id, cancellationToken);
+                    var primary = SisterVodDetector.FromVideoInfo(downloadOptions.Id, metadata.data.video);
+                    outputFs.Close();
+                    await SisterVodMerger.RunAsync(primary, downloadOptions.SisterVods, outputFileInfo.FullName,
+                        _cacheDir, downloadOptions.FfmpegPath, _progress, async (vod, path, progress, token) =>
+                        {
+                            var downloader = new VideoDownloader(downloadOptions.ForSegment(vod.Id, path), progress);
+                            await downloader.DownloadAsync(token);
+                        }, cancellationToken);
+                }
+                else
+                    await DownloadAsyncImpl(outputFileInfo, outputFs, cancellationToken);
             }
             catch
             {

@@ -41,7 +41,8 @@
             <RowDefinition Height="28"/>
         </Grid.RowDefinitions>
         <!-- LEFT -->
-        <StackPanel Margin="0,21,0,0" Grid.Column="1" Grid.Row="2" Grid.RowSpan="2">
+        <ScrollViewer Margin="0,21,6,0" Grid.Column="1" Grid.Row="2" Grid.RowSpan="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel>
             <Border BorderBrush="{DynamicResource AppElementBorder}" BorderThickness="1">
                 <Image Stretch="Fill" StretchDirection="Both" x:Name="imgThumbnail" MinHeight="100"/>
             </Border>
@@ -57,7 +58,9 @@
                 <TextBlock Margin="0,3,3,3" Text="{lex:Loc VideoTitle}" Foreground="{DynamicResource AppText}" />
             </WrapPanel>
             <emoji:TextBlock TextWrapping="Wrap" x:Name="textTitle" Foreground="{DynamicResource AppText}" />
+            <local:SisterVodSelector x:Name="SisterVods" Margin="0,12,0,8" StateChanged="SisterVods_StateChanged"/>
         </StackPanel>
+        </ScrollViewer>
         <!-- MIDDLE -->
         <WrapPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="4" Margin="0,0,0,10" Orientation="Horizontal" HorizontalAlignment="Center">
             <TextBlock Margin="3,8,3,3" Text="{lex:Loc VodLinkId}" Foreground="{DynamicResource AppText}" />

@@ -51,12 +51,23 @@ namespace TwitchDownloaderWPF
             comboQuality.IsEnabled = isEnabled;
             checkStart.IsEnabled = isEnabled;
             checkEnd.IsEnabled = isEnabled;
-            SplitBtnDownload.IsEnabled = isEnabled;
-            MenuItemEnqueue.IsEnabled = isEnabled;
+            SisterVods.IsEnabled = isEnabled;
+            SplitBtnDownload.IsEnabled = isEnabled && SisterVods.CanProceed;
+            MenuItemEnqueue.IsEnabled = isEnabled && SisterVods.CanProceed;
             RadioTrimSafe.IsEnabled = isEnabled;
             RadioTrimExact.IsEnabled = isEnabled;
             SetEnabledTrimStart(isEnabled & checkStart.IsChecked.GetValueOrDefault());
             SetEnabledTrimEnd(isEnabled & checkEnd.IsChecked.GetValueOrDefault());
+        }
+
+        private void SisterVods_StateChanged(object sender, EventArgs e)
+        {
+            if (SisterVods == null || SplitBtnDownload == null) return;
+            bool enabled = SisterVods.IsEnabled && SisterVods.CanProceed;
+            SplitBtnDownload.IsEnabled = enabled;
+            MenuItemEnqueue.IsEnabled = enabled;
+            if (comboQuality?.Items.Count > 0)
+                UpdateVideoSizeEstimates();
         }
 
         private void SetEnabledTrimStart(bool isEnabled)
@@ -86,6 +97,7 @@ namespace TwitchDownloaderWPF
 
         private async Task GetVideoInfo()
         {
+            if (!btnGetInfo.IsEnabled) return;
             long videoId = ValidateUrl(textUrl.Text.Trim());
             if (videoId <= 0)
             {
@@ -94,6 +106,9 @@ namespace TwitchDownloaderWPF
             }
 
             currentVideoId = videoId;
+            SetEnabled(false);
+            SisterVods.Reset();
+            btnGetInfo.IsEnabled = false;
             try
             {
                 Task<GqlVideoResponse> taskVideoInfo = TwitchHelper.GetVideoInfo(videoId);
@@ -177,6 +192,7 @@ namespace TwitchDownloaderWPF
 
                 UpdateVideoSizeEstimates();
 
+                await SisterVods.SetVideoAsync(videoId, taskVideoInfo.Result.data.video);
                 SetEnabled(true);
             }
             catch (Exception ex)
@@ -188,6 +204,10 @@ namespace TwitchDownloaderWPF
                 {
                     MessageBox.Show(Application.Current.MainWindow!, ex.ToString(), Translations.Strings.VerboseErrorOutput, MessageBoxButton.OK, MessageBoxImage.Error);
                 }
+            }
+            finally
+            {
+                btnGetInfo.IsEnabled = true;
             }
         }
 
@@ -218,6 +238,7 @@ namespace TwitchDownloaderWPF
                 Oauth = TextOauth.Text,
                 Quality = ((ComboBoxItem)comboQuality.SelectedItem).Tag.ToString(),
                 Id = currentVideoId,
+                SisterVods = SisterVods.SelectedVods,
                 TrimBeginning = checkStart.IsChecked.GetValueOrDefault(),
                 TrimBeginningTime = new TimeSpan((int)numStartHour.Value, (int)numStartMinute.Value, (int)numStartSecond.Value),
                 TrimEnding = checkEnd.IsChecked.GetValueOrDefault(),
@@ -250,7 +271,8 @@ namespace TwitchDownloaderWPF
                 var quality = (IVideoQuality<M3U8.Stream>)item.Tag;
                 var bandwidth = quality.Item.StreamInfo.Bandwidth;
 
-                var sizeInBytes = VideoSizeEstimator.EstimateVideoSize(bandwidth, trimStart, trimEnd);
+                var sizeInBytes = VideoSizeEstimator.EstimateVideoSize(bandwidth, trimStart,
+                    trimEnd + TimeSpan.FromSeconds(SisterVods.SelectedVods.Sum(vod => (double)vod.LengthSeconds)));
                 if (sizeInBytes == 0)
                 {
                     item.Content = quality.Name;
@@ -479,6 +501,7 @@ namespace TwitchDownloaderWPF
                 }
             }
             btnGetInfo.IsEnabled = true;
+            SetEnabled(true);
             downloadProgress.ReportProgress(0);
             _cancellationTokenSource.Dispose();
             UpdateActionButtons(false);

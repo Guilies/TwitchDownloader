@@ -92,10 +92,19 @@ namespace TwitchDownloaderWPF
             numChatWidthUnits.IsEnabled = isEnabled;
             checkStart.IsEnabled = isEnabled;
             checkEnd.IsEnabled = isEnabled;
-            SplitBtnRender.IsEnabled = isEnabled;
-            MenuItemEnqueue.IsEnabled = isEnabled;
+            SisterVods.IsEnabled = isEnabled;
+            SplitBtnRender.IsEnabled = isEnabled && SisterVods.CanProceed;
+            MenuItemEnqueue.IsEnabled = isEnabled && SisterVods.CanProceed;
             SetEnabledTrimStart(isEnabled && checkStart.IsChecked.GetValueOrDefault());
             SetEnabledTrimEnd(isEnabled && checkEnd.IsChecked.GetValueOrDefault());
+        }
+
+        private void SisterVods_StateChanged(object sender, EventArgs e)
+        {
+            if (SisterVods == null || SplitBtnRender == null) return;
+            bool enabled = SisterVods.IsEnabled && SisterVods.CanProceed;
+            SplitBtnRender.IsEnabled = enabled;
+            MenuItemEnqueue.IsEnabled = enabled;
         }
 
         private void SetEnabledTrimStart(bool isEnabled)
@@ -119,6 +128,7 @@ namespace TwitchDownloaderWPF
 
         private async Task GetVideoInfo()
         {
+            if (!btnGetInfo.IsEnabled) return;
             long videoId = ValidateUrl(textUrl.Text.Trim());
             if (videoId <= 0)
             {
@@ -128,6 +138,8 @@ namespace TwitchDownloaderWPF
             }
 
             currentVideoId = videoId;
+            SetEnabled(false);
+            SisterVods.Reset();
             btnGetInfo.IsEnabled = false;
 
             try
@@ -217,6 +229,7 @@ namespace TwitchDownloaderWPF
                 game = taskVideoInfo.Result.data.video.game?.displayName ?? "Unknown";
 
                 UpdateScalingPreview();
+                await SisterVods.SetVideoAsync(videoId, taskVideoInfo.Result.data.video);
                 SetEnabled(true);
             }
             catch (Exception ex)
@@ -230,6 +243,10 @@ namespace TwitchDownloaderWPF
                     MessageBox.Show(Application.Current.MainWindow!, ex.ToString(), 
                         "Verbose Error", MessageBoxButton.OK, MessageBoxImage.Error);
                 }
+            }
+            finally
+            {
+                btnGetInfo.IsEnabled = true;
             }
         }
 
@@ -306,6 +323,7 @@ namespace TwitchDownloaderWPF
             {
                 // VOD Download
                 Id = currentVideoId,
+                SisterVods = SisterVods.SelectedVods,
                 Quality = ((ComboBoxItem)comboQuality.SelectedItem)?.Tag?.ToString(),
                 Oauth = TextOauth.Text,
                 DownloadThreads = (int)numDownloadThreads.Value,
